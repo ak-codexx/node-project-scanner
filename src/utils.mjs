@@ -49,3 +49,9 @@ export function parseExcludeList(value) {
 export function buildExcludeSet(extra = []) {
   return new Set([...ALWAYS_EXCLUDE, ...extra]);
 }
+
+export function quoteShellArg(arg, { windows = process.platform === 'win32' } = {}) {
+  const s = String(arg);
+  if (windows) return `"${s.replace(/"/g, '""')}"`;
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}

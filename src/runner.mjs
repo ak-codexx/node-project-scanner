@@ -8,6 +8,7 @@ import { msgPortStatus, msgPortBusy, msgPortKilled, msgPortKillFailed } from './
 import { buildNodeOptions, getMemoryGb, memoryMb } from './memory.mjs';
 import { getConfiguredPort, setConfiguredPort } from './config.mjs';
 import { openUrl } from './platform.mjs';
+import { quoteShellArg } from './utils.mjs';
 
 const PORT_ARGS = {
   'Next.js': ['--port'],
@@ -125,8 +126,10 @@ export function runProject(proj, script, port, memoryGb) {
   }
 
   const spawnArgs = buildSpawnArgs(proj, script, port);
+  const windows = process.platform === 'win32';
+  const commandLine = `${proj.pkgMgr} ${spawnArgs.map((a) => quoteShellArg(a, { windows })).join(' ')}`;
 
-  const child = spawn(proj.pkgMgr, spawnArgs, {
+  const child = spawn(commandLine, {
     cwd: proj.dir,
     stdio: 'inherit',
     shell: true,

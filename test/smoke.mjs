@@ -292,7 +292,7 @@ ok('getOpenFolderPlan matches platform', () => {
 ok('getOpenTerminalPlans matches platform', () => {
   const plans = getOpenTerminalPlans('/tmp/project');
   assert.ok(plans.length >= 1);
-  if (process.platform === 'win32') assert.equal(plans[0].cmd, 'cmd');
+  if (process.platform === 'win32') assert.ok(String(plans[0].cmd).startsWith('cmd /c start cmd /k'));
   else if (process.platform === 'darwin') assert.equal(plans[0].cmd, 'osascript');
   else assert.ok(['gnome-terminal', 'konsole', 'xfce4-terminal', 'bash'].includes(plans[0].cmd));
 });
