@@ -405,6 +405,84 @@ okAsync('dashboard serves page and api endpoints', async () => {
     assert.equal(rescan.status, 200);
     assert.equal((await rescan.json()).projects.length, 1);
 
+    const settingsRes = await fetch(`${url}/api/settings`);
+    assert.equal(settingsRes.status, 200);
+    const settings = await settingsRes.json();
+    assert.equal(settings.ok, true);
+    assert.ok(typeof settings.memory.current === 'number');
+    assert.ok(typeof settings.ssl.currentLabel === 'string');
+    assert.ok(settings.ssl.units.includes('week'));
+
+    const memSet = await fetch(`${url}/api/memory`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gb: 4 }),
+    });
+    assert.equal(memSet.status, 200);
+    assert.equal((await memSet.json()).memory.current, 4);
+
+    const memReset = await fetch(`${url}/api/memory`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reset: true }),
+    });
+    assert.equal(memReset.status, 200);
+    assert.equal((await memReset.json()).ok, true);
+
+    const sslSet = await fetch(`${url}/api/ssl-default`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expiry: '30 day' }),
+    });
+    assert.equal(sslSet.status, 200);
+    assert.equal((await sslSet.json()).ssl.currentLabel, '30 days');
+
+    const sslBad = await fetch(`${url}/api/ssl-default`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expiry: 'nope' }),
+    });
+    assert.equal(sslBad.status, 400);
+
+    const sslReset = await fetch(`${url}/api/ssl-default`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reset: true }),
+    });
+    assert.equal(sslReset.status, 200);
+    assert.equal((await sslReset.json()).ok, true);
+
+    const killPort = await fetch(`${url}/api/project/kill-port`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dir }),
+    });
+    assert.equal(killPort.status, 200);
+    const killData = await killPort.json();
+    assert.equal(killData.ok, true);
+    assert.ok(typeof killData.port === 'number');
+
+    const killBad = await fetch(`${url}/api/project/kill-port`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dir: 'C:/Windows' }),
+    });
+    assert.equal(killBad.status, 404);
+
+    const explorerBad = await fetch(`${url}/api/project/explorer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dir: 'C:/Windows' }),
+    });
+    assert.equal(explorerBad.status, 404);
+
+    const terminalBad = await fetch(`${url}/api/project/terminal`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dir: 'C:/Windows' }),
+    });
+    assert.equal(terminalBad.status, 404);
+
     await new Promise((r) => setTimeout(r, 1200));
   } finally {
     await new Promise((r) => server.close(r));

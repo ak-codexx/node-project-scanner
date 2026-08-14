@@ -5,9 +5,11 @@ import { buildActions, canRunAction } from '../project.mjs';
 import { launchProject } from '../runner.mjs';
 import { analyzeProject } from '../analysis/index.mjs';
 import { buildReport } from '../analysis/report.mjs';
-import { findFreePort } from '../port.mjs';
-import { getMemoryGb } from '../memory.mjs';
-import { openUrl } from '../platform.mjs';
+import { findFreePort, killPort } from '../port.mjs';
+import { getMemoryGb, getMemoryInfo, setMemoryGb, clampMemoryGb, resetMemoryGb } from '../memory.mjs';
+import { getConfiguredPort } from '../config.mjs';
+import { getSslExpiryInfo, parseExpiry, formatExpiry, setSslExpiry, resetSslExpiry } from '../ssl.mjs';
+import { openUrl, openFolder, openTerminal } from '../platform.mjs';
 import { APP } from '../constants.mjs';
 import { renderDashboardHtml } from './dashboard.mjs';
 
@@ -185,6 +187,76 @@ export async function startDashboard({ rootDir, excludeSet = new Set(), port, op
 
         launchProject(proj, script, { memoryGb: getMemoryGb() }).catch(() => {});
         return send(res, 200, { ok: true, script, project: proj.name });
+      }
+      if (method === 'GET' && route === '/api/settings') {
+        const ssl = getSslExpiryInfo();
+        return send(res, 200, {
+          ok: true,
+          memory: getMemoryInfo(),
+          ssl: {
+            ...ssl,
+            currentLabel: formatExpiry(ssl.current),
+            defaultLabel: formatExpiry(ssl.defaultExpiry),
+          },
+        });
+      }
+      if (method === 'POST' && route === '/api/memory') {
+        const body = await readJsonBody(req);
+        if (!body) return send(res, 400, { ok: false, error: 'Invalid JSON body' });
+
+        if (body.reset) resetMemoryGb();
+        else setMemoryGb(clampMemoryGb(body.gb));
+
+        return send(res, 200, { ok: true, memory: getMemoryInfo() });
+      }
+      if (method === 'POST' && route === '/api/ssl-default') {
+        const body = await readJsonBody(req);
+        if (!body) return send(res, 400, { ok: false, error: 'Invalid JSON body' });
+
+        if (body.reset || !body.expiry) {
+          resetSslExpiry();
+        } else {
+          const parsed = parseExpiry(String(body.expiry));
+          if (!parsed) return send(res, 400, { ok: false, error: 'Invalid expiry — e.g. 30 day, 1 year' });
+          setSslExpiry(parsed);
+        }
+
+        const ssl = getSslExpiryInfo();
+        return send(res, 200, {
+          ok: true,
+          ssl: { ...ssl, currentLabel: formatExpiry(ssl.current), defaultLabel: formatExpiry(ssl.defaultExpiry) },
+        });
+      }
+      if (method === 'POST' && route === '/api/project/kill-port') {
+        const body = await readJsonBody(req);
+        if (!body) return send(res, 400, { ok: false, error: 'Invalid JSON body' });
+
+        const proj = findProject(body.dir);
+        if (!proj) return send(res, 404, { ok: false, error: 'Project not found' });
+
+        const port = getConfiguredPort(proj.dir) ?? proj.port;
+        const result = await killPort(port);
+        return send(res, 200, { ok: true, ...result });
+      }
+      if (method === 'POST' && route === '/api/project/explorer') {
+        const body = await readJsonBody(req);
+        if (!body) return send(res, 400, { ok: false, error: 'Invalid JSON body' });
+
+        const proj = findProject(body.dir);
+        if (!proj) return send(res, 404, { ok: false, error: 'Project not found' });
+
+        openFolder(proj.dir);
+        return send(res, 200, { ok: true, project: proj.name });
+      }
+      if (method === 'POST' && route === '/api/project/terminal') {
+        const body = await readJsonBody(req);
+        if (!body) return send(res, 400, { ok: false, error: 'Invalid JSON body' });
+
+        const proj = findProject(body.dir);
+        if (!proj) return send(res, 404, { ok: false, error: 'Project not found' });
+
+        openTerminal(proj.dir);
+        return send(res, 200, { ok: true, project: proj.name });
       }
       if (method === 'POST' && route === '/api/rescan') {
         const fresh = refreshProjects();
