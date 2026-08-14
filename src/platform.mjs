@@ -60,10 +60,24 @@ function spawnDetached(plans, index = 0) {
   return true;
 }
 
+export function getOpenUrlPlan(url) {
+  if (process.platform === 'win32') {
+    return [{ cmd: 'cmd', args: ['/c', 'start', '', url] }];
+  }
+  if (process.platform === 'darwin') {
+    return [{ cmd: 'open', args: [url] }];
+  }
+  return [{ cmd: 'xdg-open', args: [url] }];
+}
+
 export function openFolder(dir) {
   spawnDetached(getOpenFolderPlan(dir));
 }
 
 export function openTerminal(dir) {
   spawnDetached(getOpenTerminalPlans(dir));
+}
+
+export function openUrl(url) {
+  spawnDetached(getOpenUrlPlan(url));
 }

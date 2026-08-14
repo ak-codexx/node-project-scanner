@@ -12,6 +12,7 @@ import { printProjectTable, formatAnsiDetails } from '../ui/format.mjs';
 import { MSG, msgEmpty, msgNonInteractiveTip } from '../messages.mjs';
 import { R, fg, DIM } from '../theme.mjs';
 import { getMemoryInfo, getMemoryGb, setMemoryGb, resetMemoryGb, clampMemoryGb } from '../memory.mjs';
+import { getDefaultUi, setDefaultUi } from '../config.mjs';
 import {
   createSslCertificate,
   formatExpiry,
@@ -357,15 +358,189 @@ export async function runCli(argv) {
     });
 
   program
-    .command('interactive [dir]', { isDefault: true })
+    .command('default-ui [ui]')
+    .description('Show or set the default UI used by `nps` (web|tui)')
+    .action((ui, opts, cmd) => {
+      const current = getDefaultUi();
+
+      if (ui == null) {
+        console.log(`\n  ${DIM}Default UI:${R}  ${fg.cyan}${current}${R}  (${current === 'web' ? 'browser dashboard' : 'terminal UI'})`);
+        console.log(`  ${DIM}Change:${R}     ${fg.green}nps default-ui web${R} | ${fg.green}nps default-ui tui${R}\n`);
+        return;
+      }
+
+      const value = ui === 'dashboard' ? 'web' : ui.toLowerCase();
+      if (value !== 'web' && value !== 'tui') {
+        console.error(`\n  ${fg.red}Invalid UI: ${ui}${R} (use "web" or "tui")\n`);
+        process.exit(1);
+      }
+
+      const set = setDefaultUi(value);
+      console.log(`\n  ${fg.green}Default UI set to ${set}${R} (${set === 'web' ? 'browser dashboard' : 'terminal UI'})\n`);
+    });
+
+  program
+    .command('web [dir]', { isDefault: true })
+    .alias('dashboard')
+    .description('Launch the project analytics dashboard in your browser (default)')
+    .option('-p, --port <number>', 'dashboard port (default: first free port)', parseInt)
+    .option('--no-open', 'do not open the browser automatically')
+    .action(async (dir, opts, cmd) => {
+      const global = cmd.parent.opts();
+      const rootDir = path.resolve(dir || '.');
+      const excludeSet = buildExcludeSet(parseExcludeList(global.exclude));
+
+      const explicit = (process.argv.slice(2) || []).some((a) => a === 'web' || a === 'dashboard');
+      if (!explicit && getDefaultUi() === 'tui') {
+        const code = await runInteractive(rootDir, excludeSet, { noTui: global.noTui });
+        if (code != null) process.exit(code);
+        return;
+      }
+
+      const { startDashboard } = await import('../web/server.mjs');
+      try {
+        const { url, port } = await startDashboard({ rootDir, excludeSet, port: opts.port, open: opts.open });
+        console.log(`\n  ${fg.green}${APP.displayName} dashboard${R} → ${fg.cyan}${url}${R}`);
+        console.log(`  ${DIM}Scanning:${R} ${rootDir}  ·  ${DIM}port:${R} ${port}  ·  ${DIM}default UI:${R} ${getDefaultUi()}  ·  ${DIM}press Ctrl+C to stop${R}\n`);
+        console.log(`  ${DIM}Tip:${R} change the default with ${fg.green}nps default-ui tui${R}${R}\n`);
+      } catch (err) {
+        console.error(`\n  ${fg.red}Dashboard failed: ${err.message}${R}\n`);
+        process.exit(1);
+      }
+    });
+
+  program
+    .command('tui [dir]')
+    .alias('interactive')
     .alias('ui')
-    .description('Launch interactive project scanner (default)')
+    .description('Launch the terminal project scanner')
     .action(async (dir, opts, cmd) => {
       const global = cmd.parent.opts();
       const rootDir = path.resolve(dir || '.');
       const excludeSet = buildExcludeSet(parseExcludeList(global.exclude));
       const code = await runInteractive(rootDir, excludeSet, { noTui: global.noTui });
       if (code != null) process.exit(code);
+    });
+
+  program
+    .command('analyze [dir]')
+    .description('Analyze a project: dependencies, security, dead code, architecture, performance, health score')
+    .option('--all', 'analyze every project found in the directory tree')
+    .option('--json', 'output the full report as JSON')
+    .option('--sarif', 'output a SARIF 2.1.0 report')
+    .option('-s, --severity <level>', 'only report findings at or above this severity (info|low|medium|high|critical)')
+    .option('-c, --categories <list>', 'only report findings in these categories (deps,security,deadcode,architecture,performance)')
+    .option('--baseline', 'compare findings against the stored baseline')
+    .option('--baseline-write [file]', 'write (or update) a baseline file and exit')
+    .option('--network', 'run npm audit against the registry for known vulnerabilities')
+    .option('--fail-on <severity>', 'exit 1 if any reported finding is at or above this severity')
+    .action(async (dir, opts, cmd) => {
+      const global = cmd.parent.opts();
+      const rootDir = path.resolve(dir || '.');
+      const excludeSet = buildExcludeSet(parseExcludeList(global.exclude));
+
+      const { analyzeDir, applyBaselineToResult } = await import('../analysis/index.mjs');
+      const { buildReport, toJson, toSarif, formatText } = await import('../analysis/report.mjs');
+      const { isValidSeverity, severityRank } = await import('../analysis/severity.mjs');
+      const { Findings } = await import('../analysis/findings.mjs');
+
+      let minRank = 0;
+      if (opts.severity != null) {
+        if (!isValidSeverity(opts.severity)) {
+          console.error(`\n  ${fg.red}Invalid severity: ${opts.severity}${R} (info|low|medium|high|critical)\n`);
+          process.exit(2);
+        }
+        minRank = severityRank(opts.severity);
+      }
+
+      const categories = opts.categories
+        ? opts.categories.split(',').map((s) => s.trim()).filter(Boolean)
+        : null;
+
+      let results;
+      try {
+        results = await analyzeDir(rootDir, {
+          all: opts.all,
+          excludeSet,
+          runAudit: opts.network,
+        });
+      } catch (err) {
+        console.error(`\n  ${fg.red}Analysis failed: ${err.message}${R}\n`);
+        process.exit(2);
+      }
+
+      if (results.length === 0) {
+        console.log(`\n  ${fg.yellow}No projects found to analyze.${R}\n`);
+        process.exit(0);
+      }
+
+      let failSeverityRank = -1;
+      if (opts.failOn != null) {
+        if (!isValidSeverity(opts.failOn)) {
+          console.error(`\n  ${fg.red}Invalid --fail-on severity: ${opts.failOn}${R}\n`);
+          process.exit(2);
+        }
+        failSeverityRank = severityRank(opts.failOn);
+      }
+
+      const reports = [];
+      let exitCode = 0;
+      const isJson = Boolean(opts.json) || Boolean(global.json);
+
+      for (const result of results) {
+        let r = result;
+        if (opts.baseline || opts.baselineWrite != null) {
+          r = applyBaselineToResult(r, {
+            baselinePath: typeof opts.baselineWrite === 'string' ? opts.baselineWrite : null,
+            write: opts.baselineWrite != null,
+          });
+        }
+
+        const filtered = new Findings();
+        for (const item of r.findings.list) {
+          if (severityRank(item.severity) < minRank) continue;
+          if (categories && !categories.includes(item.category)) continue;
+          filtered.add(item);
+        }
+        filtered.sort();
+
+        const report = buildReport({
+          project: r.project,
+          packageJson: r.packageJson,
+          findings: filtered,
+          metrics: r.metrics,
+          score: r.score,
+          baseline: r.baseline,
+        });
+        reports.push(report);
+
+        if (failSeverityRank >= 0) {
+          for (const item of filtered.list) {
+            if (severityRank(item.severity) >= failSeverityRank) {
+              exitCode = 1;
+              break;
+            }
+          }
+        }
+        if (exitCode === 1) break;
+      }
+
+      if (isJson) {
+        console.log(JSON.stringify(reports.length === 1 ? reports[0] : reports, null, 2));
+      } else if (opts.sarif) {
+        const sarif = {
+          $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+          version: '2.1.0',
+          runs: reports.map((r) => toSarif(r).runs[0]),
+        };
+        console.log(JSON.stringify(sarif, null, 2));
+      } else {
+        for (const report of reports) {
+          console.log(formatText(report));
+        }
+      }
+
+      process.exit(exitCode);
     });
 
   await program.parseAsync(argv);

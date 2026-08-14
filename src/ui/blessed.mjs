@@ -11,6 +11,7 @@ import { openFolder, openTerminal } from '../platform.mjs';
 import { getPortStatus, killPort, restoreStdinForPrompt, validatePort } from '../port.mjs';
 import { getSystemInfo, warmSystemInfoCache } from '../system.mjs';
 import { getMemoryGb, getMemoryInfo, setMemoryGb, clampMemoryGb, resetMemoryGb } from '../memory.mjs';
+import { getConfiguredPort } from '../config.mjs';
 import {
   createSslCertificate,
   formatExpiry,
@@ -101,21 +102,23 @@ export async function runBlessedInteractive(rootDir, excludeSet) {
   async function refreshPortStatus(proj, { retries = 4 } = {}) {
     if (!proj) return;
 
+    const port = getConfiguredPort(proj.dir) ?? proj.port;
+
     let status = null;
     for (let i = 0; i < retries; i++) {
-      status = await getPortStatus(proj.port);
+      status = await getPortStatus(port);
       if (status.isFree || i === retries - 1) break;
       await new Promise((resolve) => setTimeout(resolve, 150));
     }
 
     ui.panels.basic.setContent(
-      formatBasicInfo(proj, null, status.valid ? status : null)
+      formatBasicInfo({ ...proj, port }, null, status.valid ? status : null)
     );
     scheduleRender();
   }
 
   async function confirmPortForLaunch(proj) {
-    const detected = proj.port;
+    const detected = getConfiguredPort(proj.dir) ?? proj.port;
     const status = await getPortStatus(detected);
     if (!status.valid) {
       showToast(screen, ui.navFooter, `Invalid port: ${detected}`, 'red');
@@ -483,7 +486,7 @@ export async function runBlessedInteractive(rootDir, excludeSet) {
     const proj = selectedProject();
     if (!proj) return;
 
-    const port = proj.port;
+    const port = getConfiguredPort(proj.dir) ?? proj.port;
     const result = await killPort(port);
     await refreshPortStatus(proj);
 

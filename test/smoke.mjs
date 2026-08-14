@@ -297,6 +297,121 @@ ok('getOpenTerminalPlans matches platform', () => {
   else assert.ok(['gnome-terminal', 'konsole', 'xfce4-terminal', 'bash'].includes(plans[0].cmd));
 });
 
+const { getOpenUrlPlan } = await import('../src/platform.mjs');
+
+ok('getOpenUrlPlan matches platform', () => {
+  const plans = getOpenUrlPlan('http://localhost:3000');
+  assert.ok(plans.length >= 1);
+  assert.ok(plans[0].cmd);
+  assert.ok(plans[0].args.some((a) => a.includes('http://localhost:3000') || a === 'http://localhost:3000'));
+});
+
+const { getConfiguredPort, setConfiguredPort, loadConfig, saveConfig, getDefaultUi, setDefaultUi } = await import('../src/config.mjs');
+
+ok('configured port persists per project', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nps-config-port-'));
+  try {
+    assert.equal(getConfiguredPort(dir), null);
+    setConfiguredPort(dir, 8080);
+    assert.equal(getConfiguredPort(dir), 8080);
+    setConfiguredPort(dir, 9090);
+    assert.equal(getConfiguredPort(dir), 9090);
+    setConfiguredPort(dir, 8080);
+  } finally {
+    const config = loadConfig();
+    const ports = { ...(config.ports || {}) };
+    delete ports[dir];
+    saveConfig({ ...config, ports });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+ok('default UI preference persists', () => {
+  const before = getDefaultUi();
+  try {
+    assert.equal(setDefaultUi('tui'), 'tui');
+    assert.equal(getDefaultUi(), 'tui');
+    assert.equal(setDefaultUi('web'), 'web');
+    assert.equal(getDefaultUi(), 'web');
+    assert.equal(setDefaultUi('bogus'), null);
+    assert.equal(getDefaultUi(), 'web');
+  } finally {
+    setDefaultUi(before);
+  }
+});
+
+okAsync('dashboard serves page and api endpoints', async () => {
+  const { startDashboard } = await import('../src/web/server.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nps-dash-'));
+  const mk = (name, scripts, deps) => {
+    const dir = path.join(root, name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
+      name, version: '1.0.0', dependencies: deps || {}, scripts,
+    }));
+  };
+  mk('webapp', { dev: 'node -e ""', start: 'node -e ""', build: 'node -e ""', test: 'node -e ""' }, { vite: '^5.0.0', react: '^18.0.0' });
+
+  const { server, port, url } = await startDashboard({ rootDir: root, excludeSet: new Set(), port: 46000 + Math.floor(Math.random() * 900), open: false });
+  try {
+    const page = await fetch(`${url}/`);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /nps/i);
+
+    const projectsRes = await fetch(`${url}/api/projects`);
+    assert.equal(projectsRes.status, 200);
+    const projectsData = await projectsRes.json();
+    assert.equal(projectsData.ok, true);
+    assert.equal(projectsData.projects.length, 1);
+    assert.equal(projectsData.projects[0].name, 'webapp');
+    assert.equal(projectsData.projects[0].builder, 'Vite');
+    assert.ok(projectsData.projects[0].actions.some((a) => a.script === 'dev'));
+
+    const dir = projectsData.projects[0].dir;
+    const detailRes = await fetch(`${url}/api/project?dir=${encodeURIComponent(dir)}`);
+    assert.equal(detailRes.status, 200);
+    const detail = await detailRes.json();
+    assert.equal(detail.ok, true);
+    assert.ok(detail.report.summary.score >= 0 && detail.report.summary.score <= 100);
+
+    const missingRes = await fetch(`${url}/api/project?dir=${encodeURIComponent(path.join(root, 'missing'))}`);
+    assert.equal(missingRes.status, 404);
+
+    const badScript = await fetch(`${url}/api/project/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dir, script: 'does-not-exist' }),
+    });
+    assert.equal(badScript.status, 400);
+
+    const badDir = await fetch(`${url}/api/project/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dir: 'C:/Windows', script: 'dev' }),
+    });
+    assert.equal(badDir.status, 404);
+
+    const run = await fetch(`${url}/api/project/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dir, script: 'test' }),
+    });
+    assert.equal(run.status, 200);
+    const runData = await run.json();
+    assert.equal(runData.ok, true);
+    assert.equal(runData.script, 'test');
+
+    const rescan = await fetch(`${url}/api/rescan`, { method: 'POST' });
+    assert.equal(rescan.status, 200);
+    assert.equal((await rescan.json()).projects.length, 1);
+
+    await new Promise((r) => setTimeout(r, 1200));
+  } finally {
+    await new Promise((r) => server.close(r));
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 ok('buildActions includes start script', () => {
   const p = projects[0];
   const actions = buildActions(p);
