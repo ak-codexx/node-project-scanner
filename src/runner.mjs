@@ -6,6 +6,9 @@ import { ACTION, needsPort } from './project.mjs';
 import { B, fg, R, DIM, W } from './theme.mjs';
 import { msgPortStatus, msgPortBusy, msgPortKilled, msgPortKillFailed } from './messages.mjs';
 import { buildNodeOptions, getMemoryGb, memoryMb } from './memory.mjs';
+import { getConfiguredPort, setConfiguredPort } from './config.mjs';
+import { openUrl } from './platform.mjs';
+import { quoteShellArg } from './utils.mjs';
 
 const PORT_ARGS = {
   'Next.js': ['--port'],
@@ -39,15 +42,16 @@ function commandLabel(proj, script) {
   return `${proj.pkgMgr} ${args.join(' ')}`;
 }
 
-export async function preparePort(proj, requestedPort, interactive = false, { killPort: shouldKill = false } = {}) {
+export async function preparePort(proj, requestedPort, interactive = false, { killPort: shouldKill = false, defaultPort } = {}) {
   const detectedPort = proj.port;
-  const freePort = await findFreePort(requestedPort ?? detectedPort);
+  const base = requestedPort ?? defaultPort ?? detectedPort;
+  const freePort = await findFreePort(base);
   let port = requestedPort ?? freePort;
 
   if (interactive && requestedPort == null) {
     const { askPort, restoreStdinForPrompt } = await import('./port.mjs');
     await restoreStdinForPrompt();
-    port = await askPort(detectedPort, freePort);
+    port = await askPort(base, freePort);
   }
 
   if (!(await isPortFree(port))) {
@@ -122,8 +126,10 @@ export function runProject(proj, script, port, memoryGb) {
   }
 
   const spawnArgs = buildSpawnArgs(proj, script, port);
+  const windows = process.platform === 'win32';
+  const commandLine = `${proj.pkgMgr} ${spawnArgs.map((a) => quoteShellArg(a, { windows })).join(' ')}`;
 
-  const child = spawn(proj.pkgMgr, spawnArgs, {
+  const child = spawn(commandLine, {
     cwd: proj.dir,
     stdio: 'inherit',
     shell: true,
@@ -135,6 +141,32 @@ export function runProject(proj, script, port, memoryGb) {
   });
 }
 
+function openWhenReady(port, { onExit, timeoutMs = 60000 } = {}) {
+  const url = `http://localhost:${port}`;
+  const started = Date.now();
+  let stopped = false;
+
+  onExit?.then(() => {
+    stopped = true;
+    clearInterval(timer);
+  });
+
+  const timer = setInterval(() => {
+    if (stopped) return;
+    isPortFree(port)
+      .then((free) => {
+        if (stopped) return;
+        if (!free) {
+          clearInterval(timer);
+          openUrl(url);
+          return;
+        }
+        if (Date.now() - started >= timeoutMs) clearInterval(timer);
+      })
+      .catch(() => {});
+  }, 400);
+}
+
 export async function launchProject(proj, script, {
   port: requestedPort,
   memoryGb,
@@ -143,16 +175,20 @@ export async function launchProject(proj, script, {
 } = {}) {
   let port = proj.port;
   const mem = memoryGb ?? getMemoryGb();
+  const defaultPort = getConfiguredPort(proj.dir);
 
   if (script === ACTION.REINIT) {
     return reinitProject(proj, { memoryGb: mem });
   }
 
   if (needsPort(script)) {
-    port = await preparePort(proj, requestedPort, interactive, { killPort: shouldKill });
+    port = await preparePort(proj, requestedPort, interactive, { killPort: shouldKill, defaultPort });
     proj.port = port;
+    setConfiguredPort(proj.dir, port);
   }
 
   printLaunch(proj, script, port, mem);
-  return runProject(proj, script, port, mem);
+  const childExit = runProject(proj, script, port, mem);
+  if (needsPort(script)) openWhenReady(port, { onExit: childExit });
+  return childExit;
 }

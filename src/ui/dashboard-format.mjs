@@ -47,7 +47,10 @@ export function formatProjectListItem(proj, selected = false) {
 
   const name = proj.name.length > 22 ? proj.name.slice(0, 21) + '…' : proj.name;
   const folder = proj.folderName || proj.relDir;
-  const sub = `${folder} · v${proj.version}`.slice(0, 28);
+  const versionSuffix = ` · v${proj.version}`;
+  const sub = folder.length + versionSuffix.length > 28
+    ? `${folder.slice(0, Math.max(0, 28 - versionSuffix.length - 1))}…${versionSuffix}`
+    : `${folder}${versionSuffix}`;
   const prefix = selected ? '{cyan-fg}▸ {/}' : '  ';
 
   return `${prefix}${dot} {bold}${name}{/}\n     {gray-fg}${sub}{/}`;

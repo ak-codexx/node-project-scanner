@@ -1,6 +1,19 @@
 import { spawnSync } from 'child_process';
 import { APP } from './constants.mjs';
 import { fg, R, DIM } from './theme.mjs';
+import { quoteShellArg } from './utils.mjs';
+
+function npmCommandLine(args) {
+  if (process.platform !== 'win32') return null;
+  return `npm ${args.map((a) => quoteShellArg(a, { windows: true })).join(' ')}`;
+}
+
+function spawnNpm(args, options) {
+  const line = npmCommandLine(args);
+  return line
+    ? spawnSync(line, { ...options, shell: true })
+    : spawnSync('npm', args, { ...options, shell: false });
+}
 
 function compareSemver(a, b) {
   const pa = String(a).split('.').map(Number);
@@ -15,11 +28,10 @@ function compareSemver(a, b) {
 
 export async function fetchLatestVersion() {
   try {
-    const result = spawnSync('npm', ['view', APP.name, 'version', '--json'], {
+    const result = spawnNpm(['view', APP.name, 'version', '--json'], {
       encoding: 'utf8',
       windowsHide: true,
       timeout: 15000,
-      shell: process.platform === 'win32',
     });
     if (result.status !== 0) return null;
     const raw = (result.stdout || '').trim();
@@ -54,10 +66,9 @@ export async function runUpdate() {
 
   console.log(`  ${DIM}Installing ${APP.name}@${latest} globally…${R}\n`);
 
-  const install = spawnSync(
-    'npm',
+  const install = spawnNpm(
     ['install', '-g', `${APP.name}@${latest}`],
-    { stdio: 'inherit', shell: process.platform === 'win32' },
+    { stdio: 'inherit' },
   );
 
   if (install.status === 0) {

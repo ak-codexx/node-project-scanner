@@ -18,6 +18,7 @@
   },
   "scripts": {
     "start": "node bin/nps.mjs",
+    "tui": "node bin/nps.mjs tui",
     "test": "node test/smoke.mjs",
     "prepublishOnly": "node bin/nps.mjs --version"
   },

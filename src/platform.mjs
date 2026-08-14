@@ -17,7 +17,7 @@ export function getOpenFolderPlan(dir) {
 export function getOpenTerminalPlans(dir) {
   if (process.platform === 'win32') {
     const winDir = String(dir).replace(/"/g, '""');
-    return [{ cmd: 'cmd', args: ['/c', 'start', 'cmd', '/k', `cd /d "${winDir}"`], shell: true }];
+    return [{ cmd: `cmd /c start cmd /k cd /d "${winDir}"`, args: [], shell: true }];
   }
 
   if (process.platform === 'darwin') {
@@ -49,8 +49,11 @@ export function getOpenTerminalPlans(dir) {
 function spawnDetached(plans, index = 0) {
   if (index >= plans.length) return false;
 
-  const { cmd, args, shell = false } = plans[index];
-  const child = spawn(cmd, args, { detached: true, stdio: 'ignore', shell });
+  const { cmd, args = [], shell = false } = plans[index];
+  const options = { detached: true, stdio: 'ignore', windowsHide: true };
+  const child = shell
+    ? spawn(cmd, { ...options, shell: true })
+    : spawn(cmd, args, { ...options, shell: false });
 
   child.on('error', () => {
     spawnDetached(plans, index + 1);
@@ -60,10 +63,24 @@ function spawnDetached(plans, index = 0) {
   return true;
 }
 
+export function getOpenUrlPlan(url) {
+  if (process.platform === 'win32') {
+    return [{ cmd: 'cmd', args: ['/c', 'start', '', url] }];
+  }
+  if (process.platform === 'darwin') {
+    return [{ cmd: 'open', args: [url] }];
+  }
+  return [{ cmd: 'xdg-open', args: [url] }];
+}
+
 export function openFolder(dir) {
   spawnDetached(getOpenFolderPlan(dir));
 }
 
 export function openTerminal(dir) {
   spawnDetached(getOpenTerminalPlans(dir));
+}
+
+export function openUrl(url) {
+  spawnDetached(getOpenUrlPlan(url));
 }

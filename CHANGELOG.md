@@ -2,6 +2,15 @@
 
 All notable changes to **node-project-scanner** (`nps`) are documented here.
 
+## [Unreleased]
+
+### Added
+
+- **Web dashboard (default)** — `nps` / `npm start` now opens a browser-based project analytics dashboard: scan overview, per-project health score, findings by severity/category, source & dependency metrics, and one-click Run for every available script. `nps web` (aliases: `dashboard`) with `--port` / `--no-open`; `nps tui` (aliases: `interactive`, `ui`) keeps the terminal UI.
+- **Configurable default UI** — `nps default-ui [web|tui]` shows or sets which UI the bare `nps` command launches (stored in `~/.nps/config.json`).
+- **Per-project remembered ports** — the chosen port is stored in `~/.nps/config.json` and reused on the next launch; explicit `-p` still overrides it.
+- **Auto-open app URL** — when a launched dev/start server begins listening, nps opens `http://localhost:<port>` in the browser (up to 60s, tied to process lifetime).
+
 ## [2.0.0] - 2026-06-16
 
 ### Added
