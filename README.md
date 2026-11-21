@@ -1,3 +1,10 @@
+## Project Links
+
+- **Repository:** https://github.com/akhil-bs-codes/node-project-scanner
+- **npm:** https://www.npmjs.com/package/node-project-scanner
+- **Repository (git):** `https://github.com/akhil-bs-codes/node-project-scanner`
+- **Package ID:** `node-project-scanner`
+
 # node-project-scanner
 
 Scan, analyze, run, and build Node.js / JavaScript projects — with smart port control.
