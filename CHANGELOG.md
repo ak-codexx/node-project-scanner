@@ -2,6 +2,18 @@
 
 All notable changes to **node-project-scanner** (`nps`) are documented here.
 
+## [3.0.2] - 2026-11-21
+
+### Changed
+
+- Version alignment with the refreshed package set. No CLI changes.
+
+## [3.0.1] - 2026-11-21
+
+### Changed
+
+- Refreshed package metadata (publisher handle `akcodexx`, normalized repository URL). No CLI changes.
+
 ## [Unreleased]
 
 ### Added

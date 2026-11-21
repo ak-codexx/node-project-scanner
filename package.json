@@ -1,10 +1,10 @@
 {
   "name": "node-project-scanner",
-  "version": "3.0.0",
+  "version": "3.0.2",
   "description": "Professional CLI to scan, run, and build Node/JS projects with port control",
   "type": "module",
   "bin": {
-    "nps": "./bin/nps.mjs"
+    "nps": "bin/nps.mjs"
   },
   "files": [
     "bin",
@@ -23,7 +23,7 @@
     "prepublishOnly": "node bin/nps.mjs --version"
   },
   "dependencies": {
-    "commander": "^12.1.0",
+    "commander": "^15.1.0",
     "neo-blessed": "^0.2.0",
     "selfsigned": "^5.5.0"
   },
@@ -38,9 +38,9 @@
     "nps"
   ],
   "license": "MIT",
-  "author": "",
+  "author": "akcodexx",
   "repository": {
     "type": "git",
-    "url": ""
+    "url": "git+https://github.com/ak-codexx/npm.git"
   }
 }
